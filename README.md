@@ -50,7 +50,8 @@ The desktop engine can also run the PS2 sequel (`br3`) from your own US disc. Th
 arcade fights, movies and sound. Press SELECT (Backspace) in the main menu for 2 vs 2 or a three- or
 four-fighter free-for-all. The port is still in development.
 
-Use the setup screen with the optional `br3-converter` feature, or install
+Desktop releases include the BR3 converter. Choose **CONVERT DISC IMAGE** in setup and select your disc
+image. When building from source, enable `br3-converter` or install
 [`okconv-br3`](https://github.com/openkumite/ok_br3_converter) separately for a command-line export.
 
 ```sh

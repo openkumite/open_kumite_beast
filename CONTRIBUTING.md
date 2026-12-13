@@ -134,7 +134,7 @@ trunk build --release --public-url ./
 ```
 
 After any change to the dependencies (`Cargo.toml`, `Cargo.lock`), run `tools/third_party_notices.sh`: it rewrites
-`THIRD_PARTY_NOTICES.md` from `cargo tree -e normal,build --target all --features netplay-webrtc` (every target, the
+`THIRD_PARTY_NOTICES.md` from `cargo tree -e normal,build --target all --features netplay-webrtc,br3-converter` (every target, the
 union of the desktop, web and Android builds; path crates left out). A new license must also pass `deny.toml`'s allow
 list, and a notable one (copyleft, a data license, extra notices) gets a line in the file's header in the script.
 
@@ -236,9 +236,9 @@ the app).
 | `okbeast-X.Y.Z-android.apk` | `ubuntu-latest` | arm64-v8a + x86_64, signed with the release key, `versionCode` = X·10000 + Y·100 + Z; the license texts under `assets/` |
 
 Every package has `LICENSE`, `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_LICENSES.html` (the APK under `assets/`, through
-`ASSETS` of `android/build.sh`; the license texts, `cargo about generate --features netplay-webrtc about.hbs` with
+`ASSETS` of `android/build.sh`; the license texts, `cargo about generate --features netplay-webrtc,br3-converter about.hbs` with
 cargo-about 0.9.3; `about.toml` accepts the licenses `deny.toml` allows). All builds
-have `netplay-webrtc`. The desktop builds are not code-signed (no Apple Developer ID, no Windows certificate).
+have `netplay-webrtc`. Desktop packages also enable `br3-converter`. They ship without an Apple Developer ID or Windows certificate.
 
 The Android release key is a PKCS12 keystore (alias `openkumitebeast`), kept outside every repository; the repository
 secrets `ANDROID_KEYSTORE_BASE64` (the file, base64) and `ANDROID_KEYSTORE_PASSWORD` (store and key) give it to the
