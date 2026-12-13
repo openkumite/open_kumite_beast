@@ -13,6 +13,10 @@
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub mod br3;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub(crate) mod br3_video;
 #[cfg(not(target_arch = "wasm32"))]
 mod capture;
 mod debug_env;

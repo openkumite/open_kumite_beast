@@ -6,7 +6,9 @@
 //! standing in for the PS1 SPU (24 voices, pitch from the tone's centre note, volume / pan from tone × program).
 //! Output through cpal (CoreAudio / WASAPI / ALSA / WebAudio).
 
+pub mod br3;
 mod mixer;
+mod reverb;
 
 use crate::formats::music::Music;
 use crate::formats::vab::Vab;
@@ -169,7 +171,23 @@ impl Audio {
             if m.voices.len() >= 24 {
                 m.voices.remove(0); // the SPU has 24 voices: steal the oldest
             }
-            m.voices.push(Voice { id, sample: s, pos: 0.0, step, gain, release: false, env: 1.0, adsr: None, key_off_in: -1, tick_acc: 0.0, wait: 0 });
+            m.voices.push(Voice {
+                id,
+                sample: s,
+                pos: 0.0,
+                step,
+                gain,
+                release: false,
+                env: 1.0,
+                adsr: None,
+                key_off_in: -1,
+                tick_acc: 0.0,
+                wait: 0,
+                tick_hz: 44100.0,
+                done: false,
+                core: 0,
+                wet: false,
+            });
         }
         first
     }
@@ -217,6 +235,10 @@ impl Audio {
             key_off_in,
             tick_acc: 0.0,
             wait: (delay as f64 * rate / 60.0) as i64,
+            tick_hz: 44100.0,
+            done: false,
+            core: 0,
+            wet: false,
         });
         Some(id)
     }
@@ -238,6 +260,7 @@ impl Audio {
             let pos = secs * m.rate as f64;
             let pos = if looped && n > 0.0 { pos % n } else { pos.min(n) };
             mx.music = Some(MusicVoice { m, pos, looped, vol: self.master * self.bgm * self.music_scale });
+            mx.music_paused = false;
         }
     }
 
@@ -292,6 +315,93 @@ impl Audio {
         }
     }
 
+    /// A voice keyed on as the PS2's SPU2 plays it (the PS2 game's sound driver, `br3`): its registers `v`; it plays
+    /// until its sample or its release ends. Its id.
+    pub fn play_spu(&self, sample: std::sync::Arc<crate::formats::vab::Sample>, v: SpuVoice) -> Option<u32> {
+        self.log(|| format!("spu {:#x} {:.3} {:.3} {:#06x} {:#06x} core {} wet {}", v.pitch, v.gain[0], v.gain[1], v.adsr1, v.adsr2, v.core, v.wet));
+        let mut m = self.mixer.lock().ok()?;
+        let step = v.pitch as f64 / 4096.0 * 48000.0 / m.rate;
+        m.next_id += 1;
+        let id = m.next_id;
+        let gain = [v.gain[0] * self.master, v.gain[1] * self.master];
+        m.voices.push(Voice {
+            id,
+            sample,
+            pos: 0.0,
+            step,
+            gain,
+            release: false,
+            env: 0.0,
+            adsr: Some(Env::new(v.adsr1, v.adsr2)),
+            key_off_in: -1,
+            tick_acc: 0.0,
+            wait: 0,
+            tick_hz: 48000.0,
+            done: false,
+            core: v.core & 1,
+            wet: v.wet,
+        });
+        Some(id)
+    }
+
+    /// The left / right volumes of the SPU2 voice `id` set again while it plays (`play_spu`'s `gain`).
+    pub fn set_spu_gain(&self, id: u32, gain: [f32; 2]) {
+        self.log(|| format!("spu gain {id} {:.3} {:.3}", gain[0], gain[1]));
+        if let Ok(mut m) = self.mixer.lock() {
+            for v in m.voices.iter_mut().filter(|v| v.id == id) {
+                v.gain = [gain[0] * self.master, gain[1] * self.master];
+            }
+        }
+    }
+
+    /// An SPU2 core's effect mode set (libsd's `sceSdSetEffectAttr` then `sceSdClearEffectWorkArea`: the mode's
+    /// registers, its area cleared; `delay` and `feedback` for the echo and delay modes), as the PS2 game's sound
+    /// driver does (`br3`).
+    pub fn spu_effect_mode(&self, core: usize, mode: u32, delay: u32, feedback: u32) {
+        self.log(|| format!("spu effect {core} mode {mode} delay {delay} feedback {feedback}"));
+        if let Ok(mut m) = self.mixer.lock() {
+            m.reverb[core & 1].set_mode(mode, delay, feedback);
+        }
+    }
+
+    /// An SPU2 core's effect on (with its depth, the EVOLL / EVOLR registers) or off.
+    pub fn spu_effect(&self, core: usize, on: bool, depth: [i16; 2]) {
+        self.log(|| format!("spu effect {core} on {on} depth {} {}", depth[0], depth[1]));
+        if let Ok(mut m) = self.mixer.lock() {
+            let r = &mut m.reverb[core & 1];
+            r.enable(on, depth);
+            // the voices' gains carry the output's master volume: the reverb works in the SPU2's units without it
+            r.scale = self.master / 16384.0;
+        }
+    }
+
+    /// The voice `id` still sounds (its sample and its envelope not ended).
+    pub fn is_playing(&self, id: u32) -> bool {
+        self.mixer.lock().map(|m| m.voices.iter().any(|v| v.id == id)).unwrap_or(false)
+    }
+
+    /// The voice `id` cut at once (a voice keyed on again by the sound driver).
+    pub fn kill(&self, id: u32) {
+        if let Ok(mut m) = self.mixer.lock() {
+            m.voices.retain(|v| v.id != id);
+        }
+    }
+
+    /// The output mixed to mono (both channels the average) or stereo.
+    pub fn set_mono(&self, on: bool) {
+        if let Ok(mut m) = self.mixer.lock() {
+            m.mono = on;
+        }
+    }
+
+    /// The music held where it is (true) or going on again.
+    pub fn pause_music(&self, on: bool) {
+        self.log(|| format!("music paused {on}"));
+        if let Ok(mut m) = self.mixer.lock() {
+            m.music_paused = on;
+        }
+    }
+
     /// Key off: fade the voice out.
     pub fn stop(&self, id: u32) {
         self.log(|| format!("stop {id}"));
@@ -302,6 +412,21 @@ impl Audio {
             }
         }
     }
+}
+
+/// An SPU2 voice's registers as the PS2 game's sound driver keys it on (`Audio::play_spu`).
+#[derive(Clone, Copy, Debug)]
+pub struct SpuVoice {
+    /// PITCH (0x1000 = the sample at 48000 Hz)
+    pub pitch: u16,
+    /// VOLL / VOLR as gains (1.0 = 0x3fff, negative: phase inverted)
+    pub gain: [f32; 2],
+    /// the envelope (at the SPU2's 48 kHz)
+    pub adsr1: u16,
+    pub adsr2: u16,
+    /// its core (voices 0..23: 0, 24..47: 1) and its VMIXEL / VMIXER bit (into that core's reverb)
+    pub core: u8,
+    pub wet: bool,
 }
 
 impl Default for Audio {

@@ -8,6 +8,10 @@
 //! the cancel flag checked between steps; then the full check (every file the converter's summary lists read back
 //! and its CRC-32 compared), the quick check and the swap, as a copy does (`job::copy_into`).
 //!
+//! The PS2 game disc (feature `br3-converter`, engine addition): `inspect` and `convert_into` given it check and
+//! convert it (`inspect_br3`, `convert_br3_into`, `imports::br3`) into its own folder `Dirs::sub(BR3_DIR)`, a game of
+//! its own beside the main one (`app::br3`; the main game's data is left as it is).
+//!
 //! The imported game's disc (`inspect_br1`, `convert_br1_into`): a `.cue` with its CD audio track's `.bin` beside it
 //! (`open_cue_all`; without it no CD audio), a `.chd` (its audio track too) or `.iso`, converted by
 //! `imports::br1` (`ok_br1_converter`) on the job's thread (one step at a time) into the imported game's folder's
@@ -202,6 +206,106 @@ pub fn convert_br1_into(src: &Path, dirs: &Dirs, progress: &Mutex<Progress>, can
     r
 }
 
+/// The PS2 game disc in the image `p` (feature `br3-converter`): a `.cue` with its `.bin`, a raw `.bin`, `.chd`
+/// or `.iso`, read by the main converter's image readers.
+#[cfg(feature = "br3-converter")]
+fn open_br3(p: &Path) -> Result<super::imports::br3::Disc, String> {
+    let s = p.to_string_lossy();
+    if s.starts_with("content://") {
+        return Err(format!("{s}: not a file"));
+    }
+    let src: Box<dyn SectorReader> = if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cue")) {
+        let mut text = String::new();
+        std::fs::File::open(p).and_then(|f| f.take(MAX_CUE).read_to_string(&mut text)).map_err(|e| format!("{}: {e}", p.display()))?;
+        let dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut open = |name: &str| -> std::io::Result<Box<dyn ReadAt>> { Ok(Box::new(FileAt::new(std::fs::File::open(dir.join(name))?)?)) };
+        ok_br2_converter::open_cue(&text, &mut open).map_err(disc_error)?
+    } else {
+        let f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        ok_br2_converter::open_image(f).map_err(disc_error)?
+    };
+    super::imports::br3::open(src).map_err(|e| e.to_string())
+}
+
+/// About what a the PS2 game conversion writes.
+#[cfg(feature = "br3-converter")]
+const BR3_BYTES: u64 = 560 << 20;
+
+/// Checks a the PS2 game image (module header): it installs as a game of its own, beside the main one.
+#[cfg(feature = "br3-converter")]
+pub fn inspect_br3(p: &Path) -> Result<Found, String> {
+    let disc = open_br3(p)?;
+    let what = match disc.source() {
+        "chd" => "A CHD disc image of Bloody Roar 3 (USA): converted here and installed as a game of its own.",
+        "iso" => "An ISO disc image of Bloody Roar 3 (USA): converted here and installed as a game of its own.",
+        _ => "A BIN/CUE disc image of Bloody Roar 3 (USA): converted here and installed as a game of its own.",
+    };
+    let warn = Some("Bloody Roar 3 support is new: stages, fighters and music so far, no fights yet. Its movies are not converted.".to_string());
+    Ok(Found { path: p.to_path_buf(), what: what.into(), bytes: BR3_BYTES, warn })
+}
+
+/// Converts the PS2 game's disc into `dirs.part` (`Dirs::sub(BR3_DIR)`), checks it and installs it, as the imported
+/// game's disc is (`convert_br1_into`).
+#[cfg(feature = "br3-converter")]
+fn convert_br3_into(disc: super::imports::br3::Disc, dirs: &Dirs, progress: &Mutex<Progress>, cancel: &AtomicBool, hooks: &Hooks) -> Result<(), Failure> {
+    use super::imports::br3;
+    let set = |phase: Phase, done: u64, total: u64, file: &str| {
+        if let Ok(mut p) = progress.lock() {
+            *p = Progress { phase, done, total, file: file.to_string() };
+        }
+    };
+    let _held = match dirs.lock().map_err(|e| Failure::Io(format!("game_data.lock: {e}")))? {
+        Some(f) => f,
+        None => return Err(Failure::Io("another copy of the game is installing its data: try again when it is done".into())),
+    };
+    dirs.fresh_part().map_err(|e| Failure::Io(format!("br3.part: {e}")))?;
+    let r = (|| {
+        let t = std::time::Instant::now();
+        let mut sink = Br3Sink(PartSink { root: dirs.part.clone(), full: false });
+        let conv = br3::Converter::new(disc).map_err(|e| Failure::Io(e.to_string()))?;
+        let run = conv.run(&mut sink, &mut |p| {
+            set(Phase::Converting, p.done as u64, p.total as u64, &p.step);
+            if hooks.slow_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(hooks.slow_ms));
+            }
+            !cancel.load(Ordering::Relaxed)
+        });
+        let summary = match run {
+            Ok(s) => s,
+            Err(br3::Error::Cancelled) => return Err(Failure::Cancelled),
+            Err(br3::Error::Sink(e)) if sink.0.full => return Err(Failure::NoSpace(e)),
+            Err(e) => return Err(Failure::Io(e.to_string())),
+        };
+        log::info!("setup: the PS2 game converted ({}) in {:.1} s: {} files", summary.source, t.elapsed().as_secs_f64(), summary.files.len());
+        if let Some(f) = &hooks.before_verify {
+            f(&dirs.part);
+        }
+        verify(dirs, &summary.files, progress, cancel, hooks)?;
+        let (v, _) = crate::assets::br3::check_dir(&dirs.part);
+        if !v.usable() {
+            return Err(Failure::Io(v.note()));
+        }
+        let total: u64 = summary.files.values().map(|f| f.0).sum();
+        set(Phase::Installing, total, total, "");
+        dirs.install().map_err(|e| Failure::Io(format!("br3: {e}")))
+    })();
+    if r.is_err() {
+        dirs.discard_part();
+    }
+    r
+}
+
+/// The `.part` sink as the BR3 converter's.
+#[cfg(feature = "br3-converter")]
+struct Br3Sink(PartSink);
+
+#[cfg(feature = "br3-converter")]
+impl super::imports::br3::Sink for Br3Sink {
+    fn put(&mut self, path: &str, data: &[u8]) -> Result<(), String> {
+        Sink::put(&mut self.0, path, data)
+    }
+}
+
 /// The full check of a conversion's `.part`: every file of `files` (path → size, CRC-32) read back and compared.
 pub(super) fn verify(
     dirs: &Dirs,
@@ -242,7 +346,15 @@ pub(super) fn verify(
 
 /// Checks a disc image (module header): what the confirmation shows, or why it cannot be converted.
 pub fn inspect(p: &Path) -> Result<Found, String> {
-    let (what, warn, bytes) = disc_found(open_disc(p)?.source());
+    let disc = match open_disc(p) {
+        Ok(d) => d,
+        // the PS2 game's disc: its own game, converted into `br3/` (`convert_br3_into`)
+        #[cfg(feature = "br3-converter")]
+        Err(e) => return inspect_br3(p).map_err(|_| e),
+        #[cfg(not(feature = "br3-converter"))]
+        Err(e) => return Err(e),
+    };
+    let (what, warn, bytes) = disc_found(disc.source());
     #[cfg(target_os = "android")]
     if let Some(free) = crate::platform::android::free_space()
         && bytes + (64 << 20) > free
@@ -304,6 +416,10 @@ pub fn convert_into(src: &Path, dirs: &Dirs, progress: &Mutex<Progress>, cancel:
         }
     };
     set(Phase::Reading, 0, 0, &src.display().to_string());
+    #[cfg(feature = "br3-converter")]
+    if let Ok(disc) = open_br3(src) {
+        return convert_br3_into(disc, &dirs.sub(crate::assets::br3::BR3_DIR), progress, cancel, hooks);
+    }
     let disc = open_disc(src).map_err(Failure::Io)?;
     let _held = match dirs.lock().map_err(|e| Failure::Io(format!("game_data.lock: {e}")))? {
         Some(f) => f,

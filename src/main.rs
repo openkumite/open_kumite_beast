@@ -20,6 +20,9 @@ fn main() {
         println!(
             "OpenKumiteBeast {}\n\nokbeast [--assets DIR] [--locked] [--debug] [--fight --p1 YUG --p2 ALI --stage ST0] [--replay FILE]\n\
              \x20   [--host [ADDR:]PORT | --join ADDR:PORT | --signal URL --room CODE [--stun URL] [--turn URL --turn-user U --turn-pass P]] [--delay N]\n\n\
+             --game br2|br3 the game to start (engine addition: the PS2 game, from its install in\n\
+             \x20              game_data/br3 or --assets DIR; without --game: the PS2 game when only it is installed, a\n\
+             \x20              picker when both are)\n\
              --assets DIR   a converted export to read instead of the game data folder beside the save\n\
              \x20              (<config dir>/openkumitebeast/game_data; OKB_SAVE_DIR moves it with the save)\n\
              --locked       the original's progression: only the characters and fourth costumes the save has\n\
@@ -117,6 +120,20 @@ fn main() {
             }
         }
     });
+    let game = opt("--game");
+    if game.as_deref().is_some_and(|g| g != "br2" && g != "br3") {
+        eprintln!("--game: br2 or br3");
+        std::process::exit(2);
+    }
+    // the main game's own tools (a direct fight, a replay, netplay, scripted runs) stay on it unless --game br3
+    let br2_only = args.iter().any(|a| ["--fight", "--replay", "--host", "--join", "--signal", "--room"].contains(&a.as_str()))
+        || open_kumite_beast::base::env::var("SCRIPT").is_ok()
+        || open_kumite_beast::base::env::var("FESCRIPT").is_ok()
+        || open_kumite_beast::base::env::var("SETUP_FROM").is_ok();
+    if let Some(cfg) = br3_start(game.as_deref(), opt("--assets"), br2_only, [opt("--p1"), opt("--p2"), opt("--stage")]) {
+        open_kumite_beast::run_br3(cfg);
+        return;
+    }
     let own_data = opt("--assets").is_none();
     let (assets, setup) = game_data(opt("--assets"));
     open_kumite_beast::run(open_kumite_beast::Config {
@@ -133,6 +150,50 @@ fn main() {
         setup,
         own_data,
     });
+}
+
+/// the PS2 game's start (engine addition), when it is the game to run: `--game br3` (its install must be usable,
+/// else the program ends saying why), or no `--game` and its install usable while the main game's data is not (or
+/// `--assets DIR` is its export), or both usable (the picker first; not for the main game's own tools, `br2_only`).
+/// `--assets DIR`: a the PS2 game export, or a game data folder with `br3/` in it.
+#[cfg(not(target_arch = "wasm32"))]
+fn br3_start(game: Option<&str>, assets: Option<String>, br2_only: bool, pick: [Option<String>; 3]) -> Option<open_kumite_beast::Br3Config> {
+    use open_kumite_beast::assets::{br3, manifest};
+    if game == Some("br2") {
+        return None;
+    }
+    let (dir, main) = match assets {
+        Some(d) => {
+            let d = std::path::PathBuf::from(d);
+            let own = manifest::read_json(&d.join("manifest.json")).ok().flatten().is_some_and(|m| br3::is_br3_manifest(&m));
+            if own { (d, None) } else { (d.join(br3::BR3_DIR), Some(d)) }
+        }
+        None => {
+            let d = open_kumite_beast::platform::game_data::Dirs::app();
+            d.recover();
+            d.sub(br3::BR3_DIR).recover();
+            (d.root.join(br3::BR3_DIR), Some(d.root))
+        }
+    };
+    let (v, data) = br3::check_dir(&dir);
+    log::info!("game data {}: {}", dir.display(), v.note());
+    let Some(data) = data else {
+        if game == Some("br3") {
+            eprintln!("{} {}", dir.display(), v.note());
+            log::error!("--game br3: {}", v.note());
+            std::process::exit(1);
+        }
+        return None;
+    };
+    let main_ok = main.as_ref().is_some_and(|r| manifest::check_dir(r).reason().is_none());
+    let picker = match game {
+        Some(_) => false,
+        None if main_ok && br2_only => return None,
+        None => main_ok,
+    };
+    let [p1, p2, stage] = pick;
+    let locked = std::env::args().any(|a| a == "--locked") || open_kumite_beast::base::env::var("LOCKED").is_ok();
+    Some(open_kumite_beast::Br3Config { data_dir: dir, data, picker, p1, p2, stage, locked })
 }
 
 /// The folder the game data is read from: `--assets DIR` (a developer's override: checked, a failure ends the

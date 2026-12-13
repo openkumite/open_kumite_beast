@@ -20,7 +20,7 @@ const ZIGZAG: [u8; 64] = [
 ];
 
 /// MPEG-1 table B.14 (coefficients after the first), sign bit excluded: (code, run, level).
-const AC: &[(&str, u8, u8)] = &[
+pub(super) const AC: &[(&str, u8, u8)] = &[
     ("11", 0, 1),
     ("011", 1, 1),
     ("0100", 0, 2),

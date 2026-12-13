@@ -2,6 +2,7 @@
 //! static data bundles built from it.
 
 pub mod br1_art;
+pub mod br3;
 pub mod extras;
 pub mod game_tables;
 pub mod manifest;

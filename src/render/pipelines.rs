@@ -574,6 +574,8 @@ impl Renderer {
             white,
             white_stp,
             manual_srgb: !format.is_srgb(),
+            ps2_capture: false,
+            ps2_shot: None,
             walls_hidden: 0,
             afterimage: 0,
             backdrop: None,
@@ -602,6 +604,7 @@ impl Renderer {
             screen: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             offscreen: None,
+            ps2: None,
         })
     }
 }

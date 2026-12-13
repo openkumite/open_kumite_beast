@@ -375,6 +375,14 @@ impl App {
                     j.cancel();
                 }
             }
+            // a restart under way (the window's events until the loop ends): nothing more
+            Cmd::Start if self.exit_req => {}
+            // only the PS2 game installed (its disc given to CONVERT DISC IMAGE): the program again, which starts it
+            #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+            Cmd::Start if br3_only(&run.dirs.root) => {
+                log::info!("setup: the PS2 game installed: starting it");
+                self.restart(el);
+            }
             Cmd::Start => self.setup_start(),
             Cmd::Remove(kind) => {
                 let started = match kind {
@@ -889,4 +897,11 @@ fn extra_dirs(dirs: &Dirs, kind: Kind) -> Dirs {
         #[cfg(target_arch = "wasm32")]
         Some(_) => Dirs::of(kind),
     }
+}
+
+/// The data folder `root` holds a usable the PS2 game install and no usable main game (`main`'s start then runs
+/// the PS2 game).
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn br3_only(root: &std::path::Path) -> bool {
+    crate::assets::br3::check_dir(&root.join(crate::assets::br3::BR3_DIR)).0.usable() && !crate::assets::manifest::check_dir(root).usable()
 }

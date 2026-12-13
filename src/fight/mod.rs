@@ -3,6 +3,7 @@
 pub mod ai;
 pub mod anim;
 pub mod br1;
+pub mod br3;
 pub mod camera;
 pub mod duel;
 pub mod fight_data;

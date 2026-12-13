@@ -36,6 +36,8 @@ matchbox_socket = { version = "=0.15.0", optional = true }
 # `ok_q3_converter`, the project's own crates, git dependencies on their tagged GitHub releases); off = only "use converted game data"
 default = ["converter"]
 converter = ["dep:ok_br2_converter", "dep:ok_br1_converter", "dep:ok_q3_converter"]
+# Include the PS2 disc converter in the desktop setup screen.
+br3-converter = ["converter", "dep:ok_br3_converter"]
 # netplay rooms over WebRTC data channels through a matchbox signaling server (`--signal URL --room CODE`,
 # `?signal=…&room=…`); the browser build (Trunk) has it on, the desktop build when asked for
 netplay-webrtc = ["dep:matchbox_socket"]
@@ -74,12 +76,11 @@ required-features = ["converter"]
 # gamepads on desktop (and its dummy on Android); the web reads the Gamepad API itself (`app::gamepads`)
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gilrs = "0.11.2"
-# the in-app converters (feature `converter`; public GitHub repositories, fetched over HTTPS without credentials:
-# CONTRIBUTING.md, Setup): the main disc's with CHD images and its steps on threads; the optional
-# second disc's (`br1/`) and Quake III Arena's maps' (`q3/`, the extra stages), library only
+# In-app converters from tagged GitHub releases (see CONTRIBUTING.md). The PS2 converter is opt-in.
 ok_br2_converter = { version = "0.1.1", git = "https://github.com/openkumite/ok_br2_converter.git", tag = "v0.1.1", default-features = false, features = ["chd", "threads"], optional = true }
 ok_br1_converter = { version = "0.1.0", git = "https://github.com/openkumite/ok_br1_converter.git", tag = "v0.1.0", default-features = false, features = ["runtime"], optional = true }
 ok_q3_converter = { version = "0.1.0", git = "https://github.com/openkumite/ok_q3_converter.git", tag = "v0.1.0", default-features = false, features = ["runtime"], optional = true }
+ok_br3_converter = { version = "0.1.0", git = "https://github.com/openkumite/ok_br3_converter.git", tag = "v0.1.0", default-features = false, features = ["runtime", "threads"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # the in-app converters in the browser's worker (one thread; feature `converter`)
