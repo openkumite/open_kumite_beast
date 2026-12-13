@@ -273,6 +273,9 @@ pub fn disc_error(e: ok_br2_converter::DiscError) -> String {
         DiscError::WrongDisc { found } if found.contains("SCUS_94199") => {
             "This is the Bloody Roar 1 disc: add it with ADD BLOODY ROAR 1 DISC once the game's data is installed (on the page after its install, or in OPTIONS, CHANGE GAME DATA).".into()
         }
+        DiscError::WrongDisc { found } if found.contains("BLOODY_ROAR_3") => {
+            "This is the Bloody Roar 3 disc: this build cannot convert it (feature `br3-converter`); convert it with `okconv-br3 runtime` into the game data's br3 folder.".into()
+        }
         DiscError::WrongDisc { found } => format!("This is not Bloody Roar II (USA, SCUS-94424): found {found}."),
         DiscError::NotRaw2352(e) => format!("The image's data track has no raw 2352-byte sectors ({e}): use the BIN/CUE (or CHD) made from the disc."),
         DiscError::Format(e) => format!("Not a usable disc image: {e}."),

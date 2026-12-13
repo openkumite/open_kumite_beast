@@ -85,6 +85,8 @@ const NAMES_IN_LITERALS: &[(&str, &str)] = &[
     ("src/app/setup/web.rs", "the browser setup's message naming the second disc's data a folder lacks"),
     ("src/app/setup/convert.rs", "the setup's free-space message naming the disc data; the disc tests' image paths"),
     ("src/assets/manifest.rs", "the setup's state lines of the second disc; the converted data's disc id (`BR1_GAME`)"),
+    ("src/app/br3.rs", "the PS2 game's window title and the game picker's rows"),
+    ("src/assets/br3.rs", "the PS2 game's converted data's id (`GAME`) and its install's state lines"),
     ("src/net/handshake.rs", "netplay's refusal naming the disc data the other side lacks"),
     ("src/session/replay/mod.rs", "a replay's refusal naming the disc data it was recorded with"),
     ("src/platform/game_data.rs", "an install error naming the disc data that could not be moved"),

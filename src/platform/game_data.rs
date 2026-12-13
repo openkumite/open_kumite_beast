@@ -30,9 +30,11 @@ pub const BR1_DIR: &str = "br1";
 /// Quake III Arena's maps' install folder in the data folder (engine addition, the extra stages; `assets::extras`
 /// checks it).
 pub const Q3_DIR: &str = "q3";
-/// What a new install of the main game carries over from the data folder it replaces: the optional installs and the
-/// extra stages' older folder (`extras/<map>/`, still read when there is no `q3`).
-pub const CARRIED: [&str; 3] = [BR1_DIR, Q3_DIR, "extras"];
+/// The PS2 game's install folder (engine addition, a separate game; `assets::br3` checks it).
+pub const BR3_DIR: &str = "br3";
+/// What a new install of the main game carries over from the data folder it replaces: the optional installs, the
+/// the PS2 game install and the extra stages' older folder (`extras/<map>/`, still read when there is no `q3`).
+pub const CARRIED: [&str; 4] = [BR1_DIR, Q3_DIR, BR3_DIR, "extras"];
 
 /// The data folder, its two siblings of an install, the one of a removal and the install lock's file.
 #[cfg(not(target_arch = "wasm32"))]

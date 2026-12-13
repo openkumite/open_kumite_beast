@@ -2,7 +2,8 @@
 //! disc (`br1`), read through `ok_br2_converter`'s image readers (BIN/CUE with its CD-DA track through `open_cue_all`,
 //! CHD with its audio tracks, ISO) and converted by `ok_br1_converter`'s `runtime::Converter` into the game data's `br1/`
 //! folder; and Quake III Arena's `.pk3` files (`q3`), read through `ReadAt` and converted by `ok_q3_converter`'s
-//! `runtime::Converter` into its `q3/` folder.
+//! `runtime::Converter` into its `q3/` folder; and (feature `br3-converter`) the PS2 game's disc (`br3`), read
+//! through the same image readers and converted by `ok_br3_converter` into its `br3/` folder.
 
 /// The imported game's disc: an image opened with the main converter's readers, checked and converted.
 pub mod br1 {
@@ -85,6 +86,39 @@ pub mod br1 {
             let e = open(ok_br2_converter::memory_image(tiny_iso(main)).unwrap()).err().unwrap();
             assert!(matches!(&e, Error::WrongDisc { found } if found.contains(main)), "{e}");
         }
+    }
+}
+
+/// The PS2 game's disc (engine addition, a separate game; feature `br3-converter`): an image opened
+/// with the main converter's readers (BIN/CUE, CHD, ISO), checked and converted by `ok_br3_converter`'s
+/// `runtime::Converter` into the game data's `br3/` folder.
+#[cfg(all(feature = "br3-converter", not(target_arch = "wasm32")))]
+pub mod br3 {
+    use ok_br2_converter::SectorReader;
+    pub use ok_br3_converter::disc::Disc;
+    pub use ok_br3_converter::runtime::{Converter, Error, Sink};
+
+    /// An image reader of the main converter as the BR3 converter's `Sectors`.
+    struct Sectors(Box<dyn SectorReader>);
+
+    impl ok_br3_converter::disc::Sectors for Sectors {
+        fn raw(&self) -> bool {
+            self.0.raw()
+        }
+        fn sectors(&self) -> u32 {
+            self.0.sectors()
+        }
+        fn read_sector(&mut self, lba: u32, out: &mut [u8]) -> ok_br3_converter::anyhow::Result<()> {
+            self.0.read_sector(lba, out).map_err(|e| ok_br3_converter::anyhow::anyhow!("{e}"))
+        }
+        fn source(&self) -> &'static str {
+            self.0.source()
+        }
+    }
+
+    /// The disc on `image`, checked to be the PS2 game.
+    pub fn open(image: Box<dyn SectorReader>) -> Result<Disc, Error> {
+        ok_br3_converter::runtime::open(Box::new(Sectors(image)))
     }
 }
 

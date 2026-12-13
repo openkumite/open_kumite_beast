@@ -3,8 +3,10 @@
 //! State: presentation (reads the state, never writes it)
 //!
 //! The software mixer standing in for the PS1 SPU: 24 voices with the SPU's ADSR envelope, the music stream, the
-//! mono output select; rendered by `Audio`'s cpal callback.
+//! mono output select; rendered by `Audio`'s cpal callback. For the PS2 game, the SPU2's two cores' reverb
+//! (`reverb.rs`), which only runs once that game's driver turns it on.
 
+use super::reverb::Reverb;
 use crate::formats::music::Music;
 use crate::formats::vab::Sample;
 use std::sync::Arc;
@@ -82,6 +84,13 @@ pub(super) struct Voice {
     pub(super) tick_acc: f64,
     /// output samples of silence before the voice starts (delayed requests of the sound driver)
     pub(super) wait: i64,
+    /// the envelope's clock (Hz): the PS1 SPU's 44100, the PS2's SPU2 48000
+    pub(super) tick_hz: f64,
+    /// the sample or the envelope ended: the voice is dropped
+    pub(super) done: bool,
+    /// the PS2's SPU2 core it plays on (0 / 1) and whether it goes into that core's reverb (VMIXEL / VMIXER)
+    pub(super) core: u8,
+    pub(super) wet: bool,
 }
 
 pub(super) struct MusicVoice {
@@ -101,6 +110,12 @@ pub(super) struct Mixer {
     pub(super) mono: bool,
     /// debug tools (pause, rewind): silence, and neither the music nor the voices go on
     pub(super) paused: bool,
+    /// the music held where it is (the voices go on)
+    pub(super) music_paused: bool,
+    /// the PS2's SPU2 cores' reverb (off unless the PS2 game's sound driver turns it on)
+    pub(super) reverb: [Reverb; 2],
+    /// the cores' wet voices, mixed for their reverb (interleaved stereo)
+    pub(super) wet: [Vec<f32>; 2],
 }
 
 impl Mixer {
@@ -109,7 +124,7 @@ impl Mixer {
         if self.paused {
             return;
         }
-        if let Some(mv) = self.music.as_mut() {
+        if let Some(mv) = self.music.as_mut().filter(|_| !self.music_paused) {
             let step = mv.m.rate as f64 / self.rate;
             let n = mv.m.pcm.len() / 2;
             // the 16-bit samples to -1..1, with the voice's volume
@@ -135,8 +150,19 @@ impl Mixer {
                 mv.pos += step;
             }
         }
+        // the reverb's input: the voices sent to a core whose effect is on
+        let fx = [self.reverb[0].on, self.reverb[1].on];
+        let frames = out.len() / channels.max(1);
+        for (w, on) in self.wet.iter_mut().zip(fx) {
+            if on {
+                w.clear();
+                w.resize(2 * frames, 0.0);
+            }
+        }
         for v in &mut self.voices {
-            for frame in out.chunks_mut(channels) {
+            let send = v.wet && fx[v.core as usize & 1];
+            let wet = &mut self.wet[v.core as usize & 1];
+            for (k, frame) in out.chunks_mut(channels).enumerate() {
                 if v.wait > 0 {
                     v.wait -= 1;
                     continue;
@@ -151,6 +177,7 @@ impl Mixer {
                         }
                         _ => {
                             v.env = 0.0;
+                            v.done = true;
                             break;
                         }
                     },
@@ -161,13 +188,14 @@ impl Mixer {
                         e.counter = 0;
                     }
                     v.key_off_in -= 1;
-                    v.tick_acc += 44100.0 / self.rate;
+                    v.tick_acc += v.tick_hz / self.rate;
                     while v.tick_acc >= 1.0 {
                         v.tick_acc -= 1.0;
                         e.tick();
                     }
                     if e.phase == Phase::Off {
                         v.env = 0.0;
+                        v.done = true;
                         break;
                     }
                     v.env = e.level as f32 / 32767.0;
@@ -175,6 +203,7 @@ impl Mixer {
                     v.env -= 0.002;
                     if v.env <= 0.0 {
                         v.env = 0.0;
+                        v.done = true;
                         break;
                     }
                 }
@@ -182,10 +211,20 @@ impl Mixer {
                 if channels > 1 {
                     frame[1] += s * v.gain[1] * v.env;
                 }
+                if send {
+                    wet[2 * k] += s * v.gain[0] * v.env;
+                    wet[2 * k + 1] += s * v.gain[1] * v.env;
+                }
                 v.pos += v.step;
             }
         }
-        self.voices.retain(|v| v.env > 0.0 || v.wait > 0);
+        for (r, w) in self.reverb.iter_mut().zip(&self.wet) {
+            if r.on {
+                r.render(w, out, channels, self.rate);
+            }
+        }
+        // a voice still in its attack may not have left level 0 yet (a slow attack rate)
+        self.voices.retain(|v| !v.done && (v.env > 0.0 || v.wait > 0 || v.adsr.as_ref().is_some_and(|e| e.phase == Phase::Attack)));
         if self.mono && channels > 1 {
             for f in out.chunks_mut(channels) {
                 let m = (f[0] + f[1]) * 0.5;

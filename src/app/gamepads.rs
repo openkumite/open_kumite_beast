@@ -85,6 +85,12 @@ impl Pads {
         Self { gilrs, user, env, known: Default::default(), slots: PadSlots::default(), rumble: Rumble::default() }
     }
 
+    /// Player `k` (0..4) has a gamepad connected.
+    #[cfg(not(target_os = "android"))]
+    pub fn connected(&self, k: usize) -> bool {
+        k < SLOTS && self.slots.dev(k).is_some()
+    }
+
     /// The four players' pad bits as the gamepads are now (pads 3 / 4: the team battle's); the events since the last
     /// call give players and log.
     pub fn poll(&mut self) -> [u16; SLOTS] {

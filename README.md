@@ -44,6 +44,31 @@ nothing. Netplay uses the host's choice; a replay plays with the one it was reco
 Netplay (UDP on the desktop, WebRTC rooms in the browser): `okbeast --host 7000` / `okbeast --join HOST:7000`; details in
 [`docs/netplay.md`](docs/netplay.md).
 
+## The PS2 game (engine addition, in progress)
+
+The desktop engine can also run the PS2 sequel (`br3`) from your own US disc. The port includes menus,
+arcade fights, movies and sound. Press SELECT (Backspace) in the main menu for 2 vs 2 or a three- or
+four-fighter free-for-all. The port is still in development.
+
+Use the setup screen with the optional `br3-converter` feature, or install
+[`okconv-br3`](https://github.com/openkumite/ok_br3_converter) separately for a command-line export.
+
+```sh
+# In the setup screen, choose CONVERT DISC IMAGE
+cargo run --release --bin okbeast --features br3-converter
+
+# Or convert a BIN or ISO and start the game directly
+cargo install --git https://github.com/openkumite/ok_br3_converter.git --locked ok_br3_converter
+okconv-br3 runtime IMAGE.bin -o ../okb3_export
+cargo run --release --bin okbeast -- --game br3 --assets ../okb3_export
+```
+
+Without `--game`, the game data's `br3/` install starts when the main game's data is missing, and a picker asks
+which game when both are installed (`--game br2` / `--game br3` skip it; `--fight`, `--replay` and netplay stay on the
+main game). F1 opens the model viewer and F1 again restarts the game. Viewer keys include Tab for the side,
+Left / Right for the fighter, Up / Down for the clip, B for the beast form, C for the costume, Q / E for
+the stage, Space pause, M music, mouse drag / wheel the camera, R resets it, H the help, Esc back / quit.
+
 ## Nix (Linux)
 
 `flake.nix` builds `okbeast` for x86_64 and aarch64 Linux, with a desktop entry and icon (macOS, Windows, the web and

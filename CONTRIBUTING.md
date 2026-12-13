@@ -18,12 +18,13 @@ work. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) first for the layout. Paths are 
   read); without a stage's files it is not offered and its tests are skipped
   ([`docs/extra_stage_q3dm17.md`](docs/extra_stage_q3dm17.md), [`docs/extra_stage_q3dm6.md`](docs/extra_stage_q3dm6.md)).
   The tests that convert the paks themselves (`--ignored`) read `OKB_Q3_PAKS=dir` or `../../19_games/PC/Quake 3/baseq3`.
-- The three converter crates `ok_br2_converter`, `ok_br1_converter` and `ok_q3_converter`: public repositories in the
-  GitHub organisation `openkumite`, git dependencies on a release tag (`tag = "vX.Y.Z"` in `Cargo.toml`, the commit
-  pinned in `Cargo.lock`), fetched over HTTPS with no key or login. Cargo reads their manifests for every build, also
+- The converter crates `ok_br2_converter`, `ok_br1_converter`, `ok_q3_converter` and `ok_br3_converter` live in the
+  GitHub organisation `openkumite`. Cargo fetches each over HTTPS at a release tag (`tag = "vX.Y.Z"` in
+  `Cargo.toml`, the commit pinned in `Cargo.lock`). Cargo reads their manifests for every build, also
   `--no-default-features`, and the fuzz crate needs them too. A converter change reaches the engine only through
   GitHub: push and tag the converter (`git tag -s vX.Y.Z`), raise the `tag` and `version` of all its entries in
-  `Cargo.toml` (desktop and wasm32), then `cargo update -p <crate>`.
+  `Cargo.toml`, then `cargo update -p <crate>`. The desktop setup screen includes the PS2 converter when built
+  with `--features br3-converter`.
 - The tooling tree beside the repo, outside git: `../.research/` (the golden baseline and the determinism scripts).
 - `cargo test` installs the git hooks (cargo-husky, scripts in `.cargo-husky/hooks/`): fmt + clippy before a commit;
   tests, cargo-deny and cargo-audit before a push.

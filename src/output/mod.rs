@@ -5,6 +5,7 @@
 //! window layout.
 
 pub mod backdrop;
+pub mod br3_sound;
 pub mod font;
 pub mod gte;
 pub mod layout;

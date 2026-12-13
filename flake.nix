@@ -35,7 +35,7 @@
         };
         cargoLock = {
           lockFile = ./Cargo.lock;
-          # the converters (ok_br2_converter, ok_br1_converter, ok_q3_converter) come from GitHub at the commits
+          # the converters (ok_br2_converter, ok_br1_converter, ok_q3_converter, ok_br3_converter) come from GitHub at the commits
           # Cargo.lock pins, so a converter bump needs no hash here
           allowBuiltinFetchGit = true;
         };

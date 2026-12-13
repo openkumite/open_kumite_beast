@@ -5,7 +5,7 @@
 //! `mod.rs`: the GPU-side types and `Renderer` with its small API (`upload_vram`, `resize`, `set_vsync`, `set_fit`,
 //! `viewport`); `pipelines.rs`: `Renderer::new`; `models.rs`: models and palettes; `instances.rs`: instances and
 //! their uniforms; `lightmapped.rs`: lightmapped meshes and sky boxes (the extra stage's map); `frame.rs`: a frame's passes; `targets.rs`: depth, the ambient fill's and the scaled scene's
-//! targets; `gpu_timer.rs`: the performance overlay's numbers; `atlas_cache.rs`: the sprite atlas; `offscreen.rs`: the
+//! targets; `ps2.rs`: the PS2 game's models and its frame (engine addition); `gpu_timer.rs`: the performance overlay's numbers; `atlas_cache.rs`: the sprite atlas; `offscreen.rs`: the
 //! windowless renderer and its frame readback (`replay --video`).
 
 pub mod atlas_cache;
@@ -17,6 +17,7 @@ mod models;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
 mod pipelines;
+pub mod ps2;
 mod targets;
 
 use crate::output::layout::{Fit, Split, Viewport};
@@ -161,6 +162,9 @@ pub struct Renderer {
     /// the untextured semi-transparent polygons' texture: white with the STP alpha (0.5)
     white_stp: wgpu::BindGroup,
     manual_srgb: bool,
+    /// the next PS2 frame (`frame_ps2_quads`) also read back as RGBA8 into `ps2_shot` (desktop debug captures)
+    pub ps2_capture: bool,
+    pub ps2_shot: Option<(u32, u32, Vec<u8>)>,
     /// stage ring walls not drawn (bit = wall model index)
     pub walls_hidden: u8,
     /// M.9E: non-zero keeps the image between frames; before the new frame a full-screen (16,16,16)
@@ -218,6 +222,8 @@ pub struct Renderer {
     /// the windowless renderer's target and frame readback (`offscreen`, engine addition); None with a window
     #[cfg(not(target_arch = "wasm32"))]
     offscreen: Option<offscreen::Offscreen>,
+    /// the PS2 game's pipelines (`ps2`, engine addition), made when first used
+    ps2: Option<ps2::Ps2Pipes>,
 }
 
 /// What a frame is drawn into: the surface's texture (presented after the frame) or the windowless renderer's

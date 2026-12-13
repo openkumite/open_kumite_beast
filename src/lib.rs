@@ -40,6 +40,10 @@ pub use app::web_main;
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     app::android_main(app);
 }
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub use app::br3::{Br3Config, CardDir as Br3CardDir, run as run_br3};
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub use app::br3_video::{Br3VideoOptions, read_demo as read_br3_demo, render_demo_video as render_br3_demo_video, video_size as br3_video_size};
 pub use app::{Config, run, session_start};
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::{
